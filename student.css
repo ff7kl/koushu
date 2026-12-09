@@ -1,0 +1,14 @@
+:root { --ink: #17324d; --blue: #2e628c; }
+.stApp { background: #f7fafc; }
+[data-testid="stMainBlockContainer"] { max-width: 1120px; padding-top: 2.8rem; padding-bottom: 4rem; }
+[data-testid="stSidebar"] { background: #eaf2f8; }
+h1, h2, h3 { color: var(--ink); }
+h1 { font-family: "Noto Serif CJK SC", "Songti SC", SimSun, serif; line-height: 1.35 !important; }
+p, li, label { line-height: 1.8; }
+[data-testid="stAppDeployButton"], .stDeployButton { display: none; }
+.purpose { max-width: 42rem; font-size: 1.13rem; color: #40566b; line-height: 1.9; margin-bottom: 1.6rem; }
+.question { padding: 1rem 1.3rem; background: #eaf2f8; border-radius: 8px; color: #17324d; margin: 1rem 0 1.5rem; }
+.small-note { color: #566b7d; font-size: .94rem; }
+button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid #2e628c !important; outline-offset: 3px; }
+@media (max-width: 700px) { [data-testid="stMainBlockContainer"] { padding-top: 1.5rem; } h1 { font-size: 2rem !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

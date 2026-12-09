@@ -1,0 +1,124 @@
+"""面向学生展示角色建议；技术数据仅在老师主动打开时出现。"""
+import json
+import streamlit as st
+import agent_service as service
+from deepseek_client import load_config, RoleError
+
+ACTION_NAMES = {"需补访": "再问一次", "需补证": "补充材料", "需改写": "修改这句话"}
+
+
+def action(function, *args, message="已保存。"):
+    try:
+        result = function(*args)
+    except ValueError as exc:
+        st.error(str(exc))
+        return
+    st.session_state["student.notice"] = message
+    st.rerun()
+
+
+def mode_selector():
+    try:
+        configured = bool(load_config().api_key)
+    except RoleError:
+        configured = False
+    if "student.feedback_mode" not in st.session_state:
+        st.session_state["student.feedback_mode"] = "智能助手" if configured else "示例练习"
+    with st.expander("学习助手设置"):
+        st.radio("反馈方式", ["智能助手", "示例练习"], key="student.feedback_mode")
+        st.caption("智能助手使用 DeepSeek；示例练习使用固定规则，适合先熟悉操作。")
+        if not configured:
+            st.caption("当前未配置智能助手。可以先体验虚构示例，或请老师完成配置。")
+        st.checkbox("老师查看运行详情", key="student.details")
+
+
+def mode():
+    return service.DEEPSEEK if st.session_state.get("student.feedback_mode") == "智能助手" else service.SIMULATION
+
+
+def run_button(pid, role, label, cid=None, did=None, intent="限定为某年已举办"):
+    if st.button(label, key=f"{pid}:run:{role}", type="primary"):
+        try:
+            with st.spinner(f"{role}正在阅读你的内容…"):
+                service.run_single_role(pid, role, cid, did, intent, mode())
+        except ValueError as exc:
+            st.error("助手这次没有完成反馈。已保存的内容还在，你可以重试，或在左侧设置中选择示例练习。")
+            with st.expander("查看原因"):
+                st.write(str(exc))
+        else:
+            st.session_state["student.notice"] = "反馈已保存。请看看助手发现了什么，再决定下一步。"
+            st.rerun()
+
+
+def render_run(run, data, compact=False):
+    out = run["output"]
+    aliases = {s["id"]: s["anonymous"] for s in data["sources"]}
+    st.markdown(f'**{run["role"]}的反馈**')
+    st.caption(("AI 反馈 · DeepSeek" if run["mode"] == service.DEEPSEEK else "练习反馈 · 固定规则") + (f' · 稿件版本 {out["version"]}' if out["version"] else ""))
+    st.write(out["summary"])
+    for item in out["findings"]:
+        if "question" in item:
+            st.write("• " + item["question"])
+        elif "experience" in item:
+            st.markdown(f'**{aliases.get(item["source_id"], "采访材料")}**')
+            st.text(item["quote"])
+            st.caption("讲述方式：" + item["experience"])
+            st.write("还可以核实：" + item["detail_to_ask"])
+        elif "advice" in item:
+            st.write("核对的说法：" + item["statement"])
+            st.write("目前的判断：" + item["status"])
+            st.write("这些材料能说明什么：" + item["support"])
+        elif "dimension" in item:
+            st.write(f'**{item["dimension"]}**：{item["feedback"]}')
+        elif "guiding_question" in item:
+            st.write("请想一想：" + item["guiding_question"])
+        elif "result" in item:
+            st.info("建议：" + item["result"] + "。是否采纳和完成复核，仍由你与老师决定。")
+    if out["citations"] and not compact:
+        with st.expander("助手依据了哪些材料？"):
+            for q in out["citations"]:
+                st.markdown("**" + aliases.get(q["source_id"], "已保存的来源") + "**")
+                st.text(q["quote"])
+                st.write("支持范围：" + q["support"])
+    if not compact:
+        for index, item in enumerate(out["suggestions"]):
+            st.markdown("**接下来可以做**：" + item["next_action"])
+            if item["sentence"]:
+                st.write("需要留意的原句：")
+                st.text(item["sentence"])
+            if not item["claim_id"]:
+                st.caption("先在“核对说法”中建立对应的说法，才能把这个建议加入待办。")
+            elif st.button("加入待办：" + ACTION_NAMES[item["kind"]], key=f'{run["id"]}:{index}'):
+                action(service.confirm_suggestion, run["project_id"], run["id"], index, message="已加入待办。你可以在当前项目继续处理。")
+        if run["role"] == "证据核对员" and not run["input"]["draft"]:
+            if st.button("我已核对，保存这份判断", key=run["id"] + ":accept"):
+                action(service.accept_evidence, run["project_id"], run["id"], message="这份证据判断已保存。")
+        if run["decisions"]:
+            st.success("你已经采纳过这条反馈中的建议，相关记录已保留。")
+        if st.session_state.get("student.details"):
+            with st.expander("老师查看：字段与交接记录"):
+                st.code(json.dumps({"input":run["input"],"output":out,"run_id":run["id"]},ensure_ascii=False,indent=2),language="json")
+
+
+def feedback(pid, roles, data):
+    runs = [r for r in service.list_runs(pid) if r["role"] in roles]
+    if not runs:
+        st.caption("运行助手后，反馈会显示在这里。助手不会替你保存改写后的作品。")
+        return
+    st.subheader("助手给你的反馈")
+    render_run(runs[-1], data)
+    if len(runs) > 1:
+        with st.expander("查看以前的反馈"):
+            for r in reversed(runs[:-1]):
+                render_run(r, data, compact=True)
+                st.divider()
+
+
+def history(pid):
+    if not st.session_state.get("student.details"):
+        return
+    with st.expander("老师查看：协作与失败记录"):
+        for r in service.list_runs(pid):
+            st.write(f'{r["role"]}交给{"、".join(r["output"]["recipients"])}：{r["output"]["summary"]}')
+        for f in service.list_failures(pid):
+            st.write(f'{f["role"]}未完成反馈：{f["message"]}')
