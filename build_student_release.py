@@ -6,7 +6,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parent
 FILES = (
-    "app.py cloud_app.py guest_app.py public_app.py agent_service.py agent_ui.py deepseek_client.py deepseek_roles.py "
+    "app.py cloud_app.py team_view.py team.png guest_app.py public_app.py agent_service.py agent_ui.py deepseek_client.py deepseek_roles.py "
     "demo_ui.py journey.py project_catalog.py role_validation.py simulated_agents.py "
     "storage.py student_pages.py student.css workflow.py requirements-lock.txt requirements.txt "
     ".streamlit/config.toml 访客体验.cmd 启动.cmd 使用说明.md"

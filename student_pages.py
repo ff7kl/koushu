@@ -17,6 +17,7 @@ def role_map():
 
 
 def navigate(view, pid=None):
+    st.session_state["seen_intro"] = True
     st.session_state["student.view"] = view
     if pid:
         st.session_state["student.project"] = pid
@@ -64,20 +65,28 @@ def home(projects):
     project_list(projects)
 
 
+def submit_project():
+    st.session_state["new.pending"]=True
+
+
+def save_new_project():
+    try:
+        pid=storage.create_project(st.session_state["new.name"],st.session_state["new.question"])
+    except ValueError as exc:
+        st.session_state["new.error"]=str(exc)
+    else:
+        navigate("project",pid)
+
+
 def new_project():
-    st.title("开始一个探究项目")
+    if not storage.course_session(): st.title("开始一个探究项目")
     st.write("想一想：你想听谁讲述哪段经历？又想弄清楚什么？问题不必一次写得完美，采访后还可以继续核对。")
     with st.form("student.new"):
-        name=st.text_input("项目名称", placeholder="例如：老街上的第一家书店", max_chars=100)
-        question=st.text_area("你想弄清的问题", placeholder="例如：这家书店从哪一年开始营业？哪些回忆和资料能帮助核实？", max_chars=2000)
-        create=st.form_submit_button("创建项目，准备采访", type="primary")
-    if create:
-        try:
-            pid=storage.create_project(name,question)
-        except ValueError as exc:
-            st.error(str(exc))
-        else:
-            navigate("project",pid); st.rerun()
+        st.text_input("项目名称", key="new.name", placeholder="例如：老街上的第一家书店", max_chars=100)
+        st.text_area("你想弄清的问题", key="new.question", placeholder="例如：这家书店从哪一年开始营业？哪些回忆和资料能帮助核实？", max_chars=2000)
+        st.form_submit_button("创建项目，准备采访", type="primary",on_click=submit_project)
+    if "new.error" in st.session_state:
+        st.error(st.session_state.pop("new.error"))
 
 
 def examples():
@@ -231,7 +240,7 @@ def review(pid,data):
     if focus in drafts:
         st.session_state[pid+":feedback_version"]=focus
         st.session_state[pid+":history_version"]=focus
-    if st.session_state.get(pid+":step") != STAGES[4]:
+    if not storage.course_session() and st.session_state.get(pid+":step") != STAGES[4]:
         st.subheader("请哪位助手帮你看？")
     selected=st.selectbox("这次反馈针对哪一版？",list(drafts),index=len(drafts)-1,format_func=lambda i:f'版本 {drafts[i]["version"]}',key=pid+":feedback_version")
     if st.session_state.get(pid+":step") == STAGES[4]:
@@ -239,6 +248,16 @@ def review(pid,data):
         evidence_map(drafts[selected]["references"], drafts[selected]["version"])
     choice=st.radio("如果原句超出了证据范围，你准备怎样做？",["按现有材料调整表述","保留原判断，继续找依据"],horizontal=True,key=pid+":intent")
     intent="限定为某年已举办" if choice=="按现有材料调整表述" else "保留首次，补充依据"
+    if storage.course_session():
+        final = st.session_state.get(pid+":step") == STAGES[4]
+        role = "形成性评价员" if final else "写作引导员"
+        ai.run_button(pid,role,"请评价员复核这一版" if final else "请引导员给修改建议",did=selected,intent=intent)
+        ai.feedback(pid,[role],data,draft_id=selected)
+        if final:
+            rewrite_tasks(pid,data)
+        else:
+            st.caption("保存修订版后，进入第五步查看历史版本、出处与复核待办。")
+        return
     a,b=st.columns(2)
     with a: ai.run_button(pid,"写作引导员","请引导员给修改建议",did=selected,intent=intent)
     with b: ai.run_button(pid,"形成性评价员","请评价员复核这一版",did=selected,intent=intent)
@@ -282,19 +301,87 @@ def rewrite_tasks(pid,data):
 
 
 def main():
+    if st.session_state.pop("new.pending",False):
+        save_new_project()
     projects=storage.list_projects()
     view=st.session_state.get("student.view","home")
+    if storage.course_session() and view in ("home","team"):
+        from team_view import gallery
+        gallery(navigate, view=="team")
+        return
+    if storage.course_session():
+        from team_view import header, guide
+        with st.container(key="observatory"):
+            header(navigate)
+            if view=="new":
+                guide(0,"开始一个探究项目","写下一个你想通过采访弄清的问题。")
+            elif view=="projects":
+                guide(2,"我的探究项目","在这里继续本次会话中的调查。")
+            elif view=="examples" and not st.session_state.get("demo.project"):
+                guide(1,"使用教程","跟随五位伙伴，完成一次校园读书节调查。")
+            if view=="project" or (view=="examples" and st.session_state.get("demo.project")):
+                studio(view,projects)
+            else:
+                with st.container(key="paper"):
+                    content(view,projects)
+                    st.divider()
+                    ai.mode_selector()
+        return
     with st.sidebar:
         st.markdown("### 口述史探究与写作")
         st.caption("听见经历，核实说法，写下自己的发现。")
+        if storage.course_session():
+            st.button("智能体团队",on_click=navigate,args=("team",),use_container_width=True)
         for label,target in [("首页","home"),("我的项目","projects"),("新建探究项目","new"),("使用教程" if storage.course_session() else "体验示例","examples")]:
             st.button(label,on_click=navigate,args=(target,),use_container_width=True)
         ai.mode_selector()
+    content(view, projects)
+
+
+def studio(view, projects):
+    from team_view import orbit, TEAM
+    from journey import next_step
+    from demo_ui import STEPS
+    tutorial = view == "examples"
+    pid = st.session_state["demo.project" if tutorial else "student.project"]
+    data = wf.project_data(pid)
+    runs = service.list_runs(pid)
+    stages = STEPS if tutorial else STAGES
+    key = "demo.step" if tutorial else pid + ":step"
+    suggested, tip = next_step(data, runs)
+    index = stages.index(st.session_state.setdefault(key, stages[0 if tutorial else suggested]))
+    if tutorial:
+        done = {i for i, role in enumerate(TEAM) if any(r["role"]==role[0] for r in runs)}
+    else:
+        done = {i for i, complete in enumerate([
+            data["sources"] or any(r["role"]==TEAM[0][0] for r in runs),
+            data["sources"], data["claims"], data["drafts"],
+            data["drafts"] and any(r["role"]==TEAM[4][0] and r["output"].get("draft_id")==data["drafts"][-1]["id"] for r in runs)
+        ]) if complete}
+    with st.container(key="studio"):
+        left,right = st.columns([3.6,1], gap="medium")
+        with right:
+            orbit(key,stages,index,done)
+        with left, st.container(key="paper"):
+            label = "使用教程　·　虚构材料" if tutorial else "自主探究"
+            st.html(f'<div class="phase">✦　{label}　 /　{index+1:02d}　{TEAM[index][1]}</div>')
+            content(view, projects)
+            if not tutorial and suggested!=index:
+                st.caption("下一步建议　"+tip)
+            st.divider()
+            ai.mode_selector()
+
+
+def content(view,projects):
     if st.session_state.get("student.notice"):
         st.success(st.session_state.pop("student.notice"))
     if view=="home": home(projects)
     elif view=="projects":
-        st.title("我的探究项目"); project_list(projects)
+        if not storage.course_session():
+            st.title("我的探究项目")
+        elif any(category(x)=="student" for x in projects):
+            st.button("新建探究项目",on_click=navigate,args=("new",),type="primary")
+        project_list(projects)
     elif view=="new": new_project()
     elif view=="examples": examples()
     else:
@@ -306,11 +393,12 @@ def main():
         if category(project)!="student":
             st.caption("虚构匿名示例。这里的材料与作品是练习用的，不是真实历史。")
         st.markdown('<div class="question"><strong>我想弄清的问题</strong><br>'+html.escape(project["question"])+ '</div>',unsafe_allow_html=True)
-        st.caption("采访、证据判断与写作由你完成；助手的反馈供你选择和修改。")
-        with st.expander("五位助手分别在哪里？"):
-            role_map()
+        if not storage.course_session(): st.caption("采访、证据判断与写作由你完成；助手的反馈供你选择和修改。")
+        if not storage.course_session():
+            with st.expander("五位助手分别在哪里？"):
+                role_map()
         data=wf.project_data(pid)
-        step=stage_picker(pid,data,service.list_runs(pid))
+        step=STAGES.index(st.session_state[pid+":step"]) if storage.course_session() else stage_picker(pid,data,service.list_runs(pid))
         if step<2: interview(pid,data,step)
         elif step==2: evidence(pid,data)
         else: writing(pid,data,review_only=step==4)

@@ -2,6 +2,10 @@
 
 ## 课程作业正式入口
 
+[访问课程系统](https://koushu-j8qbhmzwe9ygmwze6x3euu.streamlit.app/) · 部署分支 `codex/public-demo`。
+
+首页选择「开启探索」创建项目，或选择「开始教程」练习校园读书节调查。右侧五位助手对应采访设计、材料复核、证据核对、写作和评价，可随时切换。手机端的助手位于任务上方。教程使用虚构材料，可展开「回看材料」核对原文。
+
 Streamlit Community Cloud 选择 `cloud_app.py`，Python 3.11。Advanced settings 的 Secrets 设置顶层 `DEEPSEEK_API_KEY = "在这里填入自己的密钥"`。按需设置 `DEEPSEEK_MODEL` 和字符串 `ORAL_HISTORY_DAILY_LIMIT = "60"`。不要将密钥提交到 Git。未配置密钥时，正式项目仍能手动保存，助手禁用。使用教程始终采用固定规则。
 
 不需要学生账号。每个会话有独立内存项目库，刷新后可能丢失。每个会话最多 12 次模型请求。全站计数仅保存日期与次数，默认每个实例每天 60 次。重新部署或本地文件重置会重置总计数，不能当作金额上限。仅使用虚构或获准匿名材料。

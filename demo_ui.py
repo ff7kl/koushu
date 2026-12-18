@@ -55,8 +55,8 @@ def page(public=False):
     if public:
         st.caption("基于证据推理的初中探究性写作多智能体系统　／　口述史采访与写作")
     st.title("校园读书节从哪一年开始？")
-    st.caption("校史调查　／　全部人物、校刊和作品均为虚构。")
-    st.write("按五步依次试用五位助手。每次只做眼前这一步，不需要来回切换工作区。")
+    if not storage.course_session() or not st.session_state.get("demo.project"): st.caption("校史调查　／　全部人物、校刊和作品均为虚构。")
+    if not storage.course_session(): st.write("按五步依次试用五位助手。")
     demos=[p for p in storage.list_projects() if p["id"].startswith("example-v2-")]
     pid=st.session_state.get("demo.project")
     if pid not in {p["id"] for p in demos}:
@@ -68,13 +68,12 @@ def page(public=False):
             st.session_state["demo.project"]=create_demo(); goto(0); st.rerun()
         return
     st.session_state["demo.project"]=pid
-    selected=st.radio("体验进度",STEPS,horizontal=True,key="demo.step")
+    selected=st.session_state["demo.step"] if storage.course_session() else st.radio("体验进度",STEPS,horizontal=True,key="demo.step")
     index=STEPS.index(selected)
     data=wf.project_data(pid)
-    st.subheader(ROLES[index])
+    if not storage.course_session(): st.subheader(ROLES[index])
     if index==0:
-        st.write("先看调查问题，再请策划员提出可以问的问题。这里只生成提纲，没有替你采访。")
-        st.info("调查问题：校园读书节从哪一年开始？哪些材料能核实？")
+        st.write("受访者只记得大概的年份。怎样追问，才能找到可以核对的线索？")
         ai.run_button(pid,ROLES[0],"生成采访提纲")
     elif index==1:
         st.write("假设你已经采访并找到校刊。下面是虚构材料，读完后点击保存，再请复核员检查。")
@@ -142,7 +141,11 @@ def page(public=False):
                 for d in data["drafts"]:
                     st.markdown(f'**版本 {d["version"]}**'); st.text(d["content"])
                 st.markdown("**原始校刊**"); st.text(data["sources"][0]["original"])
-    ai.feedback(pid,[ROLES[index]],data)
+    review = None
+    if index == 1 and storage.course_session() and {s["original"] for s in data["sources"]} == {JOURNAL, MEMORY}:
+        review = ("校刊能确认 2012 年已举办读书节。受访者只记得大致年份，两份材料都无法确定首届年份。",
+                  "您参加时读几年级？还留着当年的照片或活动通知吗？")
+    ai.feedback(pid,[ROLES[index]],data,lesson_review=review)
     st.divider()
     a,b=st.columns(2)
     if index>0: a.button("上一步",on_click=goto,args=(index-1,))

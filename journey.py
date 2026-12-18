@@ -33,6 +33,9 @@ def stage_picker(pid, data, runs):
         st.session_state[key] = STAGES[suggested]
     with st.container(key="journey"):
         selected = st.radio("探究进度", STAGES, horizontal=True, key=key, label_visibility="collapsed")
+        if __import__("storage").course_session():
+            from team_view import guide
+            guide(STAGES.index(selected))
         st.caption(f"建议第 {suggested + 1} 步　{tip}")
     return STAGES.index(selected)
 

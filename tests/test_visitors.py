@@ -22,7 +22,8 @@ class VisitorTest(unittest.TestCase):
             def click(label):
                 next(b for b in app.button if b.label == label).click().run()
                 self.assertFalse(app.exception)
-            click("开始我的探究")
+            self.assertIn("开始教程", [b.label for b in app.button])
+            click("开启探索")
             app.text_input[0].set_value("老街")
             app.text_area[0].set_value("老街何时改造？")
             click("创建项目，准备采访")
