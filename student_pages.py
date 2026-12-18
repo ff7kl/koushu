@@ -6,25 +6,24 @@ import workflow as wf
 import agent_service as service
 import agent_ui as ai
 from project_catalog import category
+from journey import STAGES, stage_picker, evidence_map
 
 WORKSPACES = ["准备采访", "核对说法", "整理成文"]
 
 
 def role_map():
-    st.markdown("**三个工作区，五位学习助手**")
-    st.markdown("- **准备采访**：访谈策划员帮你拟提纲；访谈复核员检查原话、提醒追问。\n- **核对说法**：证据核对员检查材料能支持什么。\n- **整理成文**：写作引导员提出修改问题；形成性评价员复核修订稿。")
+    st.markdown("**五步探究，五位学习助手**")
+    st.markdown("- **采访准备与记录**　访谈策划员帮你拟提纲，访谈复核员检查原话、提醒追问。\n- **证据核对**　证据核对员检查材料能支持什么。\n- **写作与复核**　写作引导员提出修改问题，形成性评价员复核修订稿。")
 
 
-def navigate(view, pid=None, workspace=None):
+def navigate(view, pid=None):
     st.session_state["student.view"] = view
     if pid:
         st.session_state["student.project"] = pid
-    if workspace:
-        st.session_state["student.workspace"] = workspace
 
 
 def switch(workspace, claim_id=None):
-    st.session_state["student.workspace"] = workspace
+    st.session_state[st.session_state["student.project"] + ":step"] = STAGES[1 if workspace == WORKSPACES[0] else 2]
     if claim_id:
         st.session_state[f'{st.session_state["student.project"]}:claim_choice'] = claim_id
 
@@ -38,12 +37,12 @@ def project_list(projects):
         with st.container(border=True):
             st.subheader(p["name"])
             st.write(p["question"])
-            st.button("继续这个项目", key="open:" + p["id"], on_click=navigate, args=("project", p["id"], WORKSPACES[0]))
+            st.button("继续这个项目", key="open:" + p["id"], on_click=navigate, args=("project", p["id"]))
     if st.session_state.get("student.details"):
         with st.expander("老师查看：历史示例与验收项目"):
             for p in projects:
                 if category(p) != "student":
-                    st.button(p["name"], key="archive:"+p["id"], on_click=navigate, args=("project",p["id"],WORKSPACES[0]))
+                    st.button(p["name"], key="archive:"+p["id"], on_click=navigate, args=("project",p["id"]))
 
 
 def home(projects):
@@ -51,7 +50,7 @@ def home(projects):
     st.markdown('<p class="purpose">在这里，你可以准备采访、核对不同说法，再把发现写成自己的作品。五位学习助手会给你提纲、证据反馈和修改提示。</p>', unsafe_allow_html=True)
     a,b=st.columns([1,1])
     a.button("开始我的探究", type="primary", on_click=navigate, args=("new",), use_container_width=True)
-    b.button("先看一个示例", on_click=navigate, args=("examples",), use_container_width=True)
+    b.button("查看使用教程" if storage.course_session() else "先看一个示例", on_click=navigate, args=("examples",), use_container_width=True)
     st.divider()
     st.subheader("你来调查和写作，助手帮你想得更清楚")
     for title, text in [("准备采访", "把想弄清的问题变成采访提纲，保留受访者的原话。"),
@@ -78,7 +77,7 @@ def new_project():
         except ValueError as exc:
             st.error(str(exc))
         else:
-            navigate("project",pid,WORKSPACES[0]); st.rerun()
+            navigate("project",pid); st.rerun()
 
 
 def examples():
@@ -101,14 +100,14 @@ def source_details(refs, data):
                 st.caption("来源编号："+s["id"])
 
 
-def interview(pid,data):
-    st.subheader("准备采访，让每一次提问更有收获")
-    task=st.radio("你现在想做什么？",["拟采访提纲","检查采访材料"],horizontal=True,key=pid+":interview_task")
-    if task=="拟采访提纲":
+def interview(pid,data,step):
+    if step == 0:
+        st.subheader("准备采访，让每一次提问更有收获")
         st.write("访谈策划员会围绕你的调查问题，给出可以问的问题。你可以自己选择和调整，再去亲自采访。")
         ai.run_button(pid,"访谈策划员","请策划员帮我拟提纲")
         ai.feedback(pid,["访谈策划员"],data)
     else:
+        st.subheader("保存原话与出处")
         st.write("把原话记下来，先别把模糊的记忆改成确定的事实。也可以在这里保存校刊等资料的摘录。")
         with st.form(pid+":source",clear_on_submit=True):
             who=st.text_input("这份材料来自谁或哪里？",placeholder="使用匿名称呼，例如：受访者甲、校刊摘录")
@@ -138,7 +137,7 @@ def evidence(pid,data):
     st.subheader("核对说法：材料到底能说明什么？")
     st.write("先写出一句需要核实的说法，再选择相关材料。来源存在，并不意味着它能支持这句话的全部意思。")
     if not data["sources"]:
-        st.info("你还没有保存材料。先到“准备采访”整理原文，再来核对说法。")
+        st.info("你还没有保存材料。先到第二步整理原文，再来核对说法。")
         st.button("去保存采访材料",on_click=switch,args=(WORKSPACES[0],))
         return
     claims={c["id"]:c for c in data["claims"]}; sources={s["id"]:s for s in data["sources"]}
@@ -160,7 +159,7 @@ def evidence(pid,data):
     if st.button("保存这条证据记录",type="primary"):
         ai.action(save_claim,pid,statement,status,supports,current["id"] if current else None,message="证据记录已保存。可以请核对员给你反馈。")
     if current:
-        st.divider()
+        evidence_map([current])
         ai.run_button(pid,"证据核对员","请核对员帮我检查",cid=current["id"])
         ai.feedback(pid,["证据核对员"],data)
         with st.expander("自己添加补访或补证待办"):
@@ -202,7 +201,14 @@ def material_tasks(pid,data):
                 for e in t["events"]: st.write(e["state"]+"："+e["result"])
 
 
-def writing(pid,data):
+def writing(pid,data,review_only=False):
+    if review_only:
+        st.subheader("核对稿件与出处")
+        if not data["drafts"]:
+            st.info("先在第四步保存一版稿件，再回到这里。")
+            return
+        review(pid,data)
+        return
     st.subheader("把发现写成自己的作品")
     st.write("写下你目前能说明的事情，交代材料出处，也保留分歧与待确认的信息。每次保存都会留下独立版本。")
     latest=data["drafts"][-1] if data["drafts"] else None
@@ -216,19 +222,27 @@ def writing(pid,data):
     if not latest:
         st.caption("先保存初稿，就可以请写作引导员给建议。没有证据时也能存稿，但请继续补上出处。")
         return
+    review(pid,data)
+
+
+def review(pid,data):
     drafts={d["id"]:d for d in data["drafts"]}
     focus=st.session_state.pop("student.focus_draft",None)
     if focus in drafts:
         st.session_state[pid+":feedback_version"]=focus
         st.session_state[pid+":history_version"]=focus
-    st.subheader("请哪位助手帮你看？")
+    if st.session_state.get(pid+":step") != STAGES[4]:
+        st.subheader("请哪位助手帮你看？")
     selected=st.selectbox("这次反馈针对哪一版？",list(drafts),index=len(drafts)-1,format_func=lambda i:f'版本 {drafts[i]["version"]}',key=pid+":feedback_version")
+    if st.session_state.get(pid+":step") == STAGES[4]:
+        st.text(drafts[selected]["content"])
+        evidence_map(drafts[selected]["references"], drafts[selected]["version"])
     choice=st.radio("如果原句超出了证据范围，你准备怎样做？",["按现有材料调整表述","保留原判断，继续找依据"],horizontal=True,key=pid+":intent")
     intent="限定为某年已举办" if choice=="按现有材料调整表述" else "保留首次，补充依据"
     a,b=st.columns(2)
     with a: ai.run_button(pid,"写作引导员","请引导员给修改建议",did=selected,intent=intent)
     with b: ai.run_button(pid,"形成性评价员","请评价员复核这一版",did=selected,intent=intent)
-    ai.feedback(pid,["写作引导员","形成性评价员"],data)
+    ai.feedback(pid,["写作引导员","形成性评价员"],data,draft_id=selected)
     with st.expander("我的历史稿件与出处"):
         version=st.selectbox("查看保存的版本",list(drafts),index=len(drafts)-1,format_func=lambda i:f'版本 {drafts[i]["version"]}',key=pid+":history_version")
         st.text(drafts[version]["content"])
@@ -273,7 +287,7 @@ def main():
     with st.sidebar:
         st.markdown("### 口述史探究与写作")
         st.caption("听见经历，核实说法，写下自己的发现。")
-        for label,target in [("首页","home"),("我的项目","projects"),("新建探究项目","new"),("体验示例","examples")]:
+        for label,target in [("首页","home"),("我的项目","projects"),("新建探究项目","new"),("使用教程" if storage.course_session() else "体验示例","examples")]:
             st.button(label,on_click=navigate,args=(target,),use_container_width=True)
         ai.mode_selector()
     if st.session_state.get("student.notice"):
@@ -295,9 +309,9 @@ def main():
         st.caption("采访、证据判断与写作由你完成；助手的反馈供你选择和修改。")
         with st.expander("五位助手分别在哪里？"):
             role_map()
-        workspace=st.radio("项目工作区",WORKSPACES,horizontal=True,key="student.workspace")
         data=wf.project_data(pid)
-        if workspace==WORKSPACES[0]: interview(pid,data)
-        elif workspace==WORKSPACES[1]: evidence(pid,data)
-        else: writing(pid,data)
+        step=stage_picker(pid,data,service.list_runs(pid))
+        if step<2: interview(pid,data,step)
+        elif step==2: evidence(pid,data)
+        else: writing(pid,data,review_only=step==4)
         ai.history(pid)

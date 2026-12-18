@@ -5,6 +5,7 @@ import storage
 import workflow as wf
 import agent_service as service
 import agent_ui as ai
+from journey import evidence_map
 
 STEPS=["1 设计采访","2 复核材料","3 核对证据","4 修改初稿","5 复核修订"]
 ROLES=["访谈策划员","访谈复核员","证据核对员","写作引导员","形成性评价员"]
@@ -50,16 +51,19 @@ def goto(step):
     st.session_state["demo.step"]=STEPS[step]
 
 
-def page():
-    st.title("体验一次完整的探究")
-    st.caption("唯一案例：校园读书节从哪一年开始？全部人物、校刊和作品均为虚构。")
+def page(public=False):
+    if public:
+        st.caption("基于证据推理的初中探究性写作多智能体系统　／　口述史采访与写作")
+    st.title("校园读书节从哪一年开始？")
+    st.caption("校史调查　／　全部人物、校刊和作品均为虚构。")
     st.write("按五步依次试用五位助手。每次只做眼前这一步，不需要来回切换工作区。")
     demos=[p for p in storage.list_projects() if p["id"].startswith("example-v2-")]
     pid=st.session_state.get("demo.project")
     if pid not in {p["id"] for p in demos}:
         pid=demos[0]["id"] if demos else None
     if not pid:
-        st.markdown("**你会亲手做：**看提纲、保存两份材料、核对一句话、修改初稿、查看修订反馈。")
+        st.info("受访者记得自己在2010年前后参加过读书节，校刊只留下了2012年的记录。哪些话能写进校史？")
+        st.markdown("**调查路线**　设计采访、复核材料、核对证据、修改初稿、评价复核。")
         if st.button("开始这次体验",type="primary"):
             st.session_state["demo.project"]=create_demo(); goto(0); st.rerun()
         return
@@ -76,8 +80,10 @@ def page():
         st.write("假设你已经采访并找到校刊。下面是虚构材料，读完后点击保存，再请复核员检查。")
         if not data["sources"]:
             with st.form(pid+":demo_materials"):
-                journal=st.text_area("校刊摘录（虚构）",value=JOURNAL)
-                memory=st.text_area("受访者甲的原话（虚构）",value=MEMORY)
+                journal=st.text_area("校刊摘录（虚构）",value=JOURNAL,disabled=public)
+                memory=st.text_area("受访者甲的原话（虚构）",value=MEMORY,disabled=public)
+                if public:
+                    journal,memory=JOURNAL,MEMORY
                 save=st.form_submit_button("保存这两份练习材料")
             if save: ai.action(save_materials,pid,journal,memory,message="两份练习材料已保存，现在请复核员检查。")
         else:
@@ -90,18 +96,24 @@ def page():
             st.info("先到第二步保存材料。")
         else:
             with st.form(pid+":demo_claim"):
-                statement=st.text_input("待核对的说法",value=data["claims"][0]["statement"] if data["claims"] else FIRST)
-                scope=st.text_input("你认为材料能支持什么？",value="支持2012年已举办，不支持首次。")
+                initial=data["claims"][0]["statement"] if data["claims"] else FIRST
+                statement=st.text_input("待核对的说法",value=initial,disabled=public)
+                scope=st.text_input("你认为材料能支持什么？",value="支持2012年已举办，不支持首次。",disabled=public)
+                if public:
+                    statement,scope=initial,"支持2012年已举办，不支持首次。"
                 save=st.form_submit_button("保存这条说法与依据")
             if save: ai.action(save_claim,pid,statement,scope,message="已保存。现在请核对员反馈。")
-            if data["claims"]: ai.run_button(pid,ROLES[2],"核对这条说法",cid=data["claims"][0]["id"])
+            if data["claims"]:
+                evidence_map(data["claims"])
+                ai.run_button(pid,ROLES[2],"核对这条说法",cid=data["claims"][0]["id"])
     elif index==3:
         st.write("先保存有问题的初稿，请引导员指出原因；再由你调整措辞，保存成另一版。")
         if not data["claims"]:
             st.info("先完成第三步，保存证据说法。")
         elif not data["drafts"]:
             with st.form(pid+":demo_first"):
-                text=st.text_area("练习初稿",value=FIRST)
+                text=st.text_area("练习初稿",value=FIRST,disabled=public)
+                if public: text=FIRST
                 save=st.form_submit_button("保存初稿")
             if save: ai.action(save_draft,pid,text,message="初稿已保存。请引导员给建议。")
         else:
@@ -110,8 +122,12 @@ def page():
             guide=any(r["role"]==ROLES[3] for r in service.list_runs(pid))
             if guide:
                 with st.form(pid+":demo_revision"):
-                    text=st.text_area("由你修改的稿件",value=REVISION if len(data["drafts"])==1 else data["drafts"][-1]["content"])
-                    st.caption("此处提供练习措辞供你编辑；点击保存前不会写入作品。")
+                    text=st.text_area("修订稿" if public else "由你修改的稿件",value=REVISION if len(data["drafts"])==1 else data["drafts"][-1]["content"],disabled=public)
+                    if public:
+                        text=REVISION
+                        st.caption("公开演示使用固定修订稿。请对照原句查看证据范围的变化。")
+                    else:
+                        st.caption("此处提供练习措辞供你编辑；点击保存前不会写入作品。")
                     save=st.form_submit_button("保存为修订稿")
                 if save: ai.action(save_draft,pid,text,True,message="修订稿已另存，初稿仍保留。可以到第五步复核。")
     else:
@@ -120,6 +136,7 @@ def page():
             st.info("先在第四步保存修订稿。")
         else:
             st.markdown("**你的修订稿**"); st.text(data["drafts"][-1]["content"])
+            evidence_map(data["drafts"][-1]["references"], data["drafts"][-1]["version"])
             ai.run_button(pid,ROLES[4],"复核这份修订稿",did=data["drafts"][-1]["id"])
             with st.expander("比较初稿、修订稿与原始出处"):
                 for d in data["drafts"]:
@@ -134,4 +151,8 @@ def page():
         st.success("五位助手已体验完。你的材料和两个版本都已保留，未完成的待办仍需人工处理。")
     with st.expander("需要从头再试一次？"):
         if st.button("重新开始这一个案例"):
-            st.session_state["demo.project"]=create_demo(); goto(0); st.rerun()
+            if public:
+                ai.clear_guest()
+            else:
+                st.session_state["demo.project"]=create_demo(); goto(0)
+            st.rerun()

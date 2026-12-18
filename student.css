@@ -1,6 +1,6 @@
 :root { --ink: #17324d; --blue: #2e628c; }
 .stApp { background: #f7fafc; }
-[data-testid="stMainBlockContainer"] { max-width: 1120px; padding-top: 2.8rem; padding-bottom: 4rem; }
+[data-testid="stMainBlockContainer"] { max-width: 1120px; padding-top: 4.25rem; padding-bottom: 4rem; }
 [data-testid="stSidebar"] { background: #eaf2f8; }
 h1, h2, h3 { color: var(--ink); }
 h1 { font-family: "Noto Serif CJK SC", "Songti SC", SimSun, serif; line-height: 1.35 !important; }
@@ -10,5 +10,67 @@ p, li, label { line-height: 1.8; }
 .question { padding: 1rem 1.3rem; background: #eaf2f8; border-radius: 8px; color: #17324d; margin: 1rem 0 1.5rem; }
 .small-note { color: #566b7d; font-size: .94rem; }
 button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid #2e628c !important; outline-offset: 3px; }
-@media (max-width: 700px) { [data-testid="stMainBlockContainer"] { padding-top: 1.5rem; } h1 { font-size: 2rem !important; } }
+@media (max-width: 700px) { h1 { font-size: 2rem !important; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Each stop is a real keyboard-operable radio. Keep the whole label clickable. */
+.st-key-journey [data-testid="stRadio"], .st-key-journey [role="radiogroup"] { width: 100%; }
+.st-key-journey [role="radiogroup"] {
+  counter-reset: phase;
+  display: grid;
+  align-items: start;
+  grid-template-columns: repeat(5,minmax(0,1fr));
+  gap: 0;
+  padding-top: .5rem;
+}
+.st-key-journey label[data-baseweb="radio"] {
+  counter-increment: phase;
+  align-self: start;
+  width: 100%;
+  position: relative;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 0 .12rem .4rem;
+  margin: 0;
+  gap: .35rem;
+  cursor: pointer;
+}
+.st-key-journey label[data-baseweb="radio"] > div:first-child {
+  position: absolute; opacity: 0;
+}
+.st-key-journey label[data-baseweb="radio"] > div:last-child { padding: 0; margin: 0; }
+.st-key-journey label[data-baseweb="radio"]::before {
+  content: counter(phase);
+  display: grid; place-items: center;
+  width: 2rem; height: 2rem; border-radius: 50%;
+  border: 1px solid #8da8bc;
+  background: #f7fafc; color: #315973; z-index: 1;
+}
+.st-key-journey label[data-baseweb="radio"]:not(:last-child)::after {
+  content: ""; position: absolute; left: 50%; top: 1rem; width: 100%;
+  border-top: 1px solid #aec3d2; pointer-events: none;
+}
+.st-key-journey label:has(input:checked)::before { background: #214c70; color: white; }
+.st-key-journey label:has(input:checked) p { color: #214c70; font-weight: 700; }
+.st-key-journey label:hover::before, .st-key-journey label:focus-within::before {
+  outline: 2px solid #247269; outline-offset: 2px;
+}
+.evidence-tree { color: #17324d; line-height: 1.65; overflow-wrap: anywhere; }
+.evidence-tree header { color: #456278; font-size: .92rem; margin: .6rem 0; }
+.evidence-tree article > div { border-left: 4px solid #2e628c; padding: .6rem 1rem; background: #eaf2f8; }
+.evidence-tree article span { display: inline-block; color: #17645c; margin-left: 1rem; font-size: .91rem; }
+.evidence-tree details { border-left: 1px solid #8faebe; padding: .65rem 0 .45rem 1.6rem; margin-left: 1rem; }
+.evidence-tree summary { cursor: pointer; color: #174865; font-weight: 600; position: relative; }
+.evidence-tree summary:before { content: ""; position: absolute; top: .8rem; left: -1.6rem; width: 1.1rem; border-top: 1px solid #8faebe; }
+.evidence-tree blockquote { white-space: pre-wrap; font: 1.08rem/1.8 'Noto Serif CJK SC',SimSun,serif; background: white; border: none; margin: .45rem 0; padding: .6rem 1rem; color: #17324d; }
+.evidence-tree details p { white-space: pre-wrap; color: #304d5e; margin-bottom: .35rem; }
+.evidence-tree details strong { color: #17645c; }
+@media (max-width: 600px) {
+  .st-key-journey label p { font-size: .85rem; line-height: 1.4; text-wrap: balance; }
+  .st-key-journey label[data-baseweb="radio"] { justify-content: flex-start; }
+  .evidence-tree details { margin-left: .5rem; }
+}
+@media (min-width: 701px) {
+  .st-key-journey [role="radiogroup"] { min-width: min(41rem, 52vw); }
+}

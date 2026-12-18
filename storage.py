@@ -2,17 +2,53 @@
 import sqlite3
 import os
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from uuid import uuid4
 
 DB_PATH = Path(os.environ.get("ORAL_HISTORY_DB", Path(__file__).resolve().parent / "data" / "projects.sqlite3")).expanduser().resolve()
 DEMO_ID = "demo-fictional-001"
+_guest = ContextVar("guest_database", default=None)
+
+
+class GuestDatabase:
+    """Keep an isolated in-memory database alive across reruns of one tab."""
+    def __init__(self, course=False):
+        self.course = course
+        self.calls = 0
+        self.uri = f"file:{uuid4().hex}?mode=memory&cache=shared"
+        self._keeper = sqlite3.connect(self.uri, uri=True, check_same_thread=False)
+
+    def close(self):
+        self._keeper.close()
+
+
+@contextmanager
+def guest_session(database):
+    token = _guest.set(database)
+    try:
+        yield
+    finally:
+        _guest.reset(token)
+
+
+def is_guest():
+    return _guest.get() is not None
+
+
+def course_session():
+    db = _guest.get()
+    return db if db and db.course else None
 
 
 @contextmanager
 def connect():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
+    guest = _guest.get()
+    if guest is None:
+        DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(DB_PATH)
+    else:
+        conn = sqlite3.connect(guest.uri, uri=True)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     try:

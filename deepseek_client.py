@@ -5,6 +5,10 @@ import os
 from pathlib import Path
 import re
 import socket
+import sqlite3
+import storage
+from contextlib import closing
+from threading import Lock
 import tomllib
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -50,6 +54,44 @@ def load_config(environ=None, secrets=None):
     return Config(key.strip(), model, timeout)
 
 
+_budget_lock = Lock()
+
+
+def reserve_request():
+    """Count every outgoing request, including retries, before any network I/O."""
+    session = storage.course_session()
+    if storage.is_guest() and not session:
+        raise RoleError("guest", "访客模式仅支持示例练习。")
+    try:
+        limit = int(os.environ.get("ORAL_HISTORY_DAILY_LIMIT", "60"))
+    except ValueError:
+        raise RoleError("configuration", "每日请求上限必须是整数。") from None
+    if session:
+        with _budget_lock:
+            if session.calls >= 12:
+                raise RoleError("quota", "本次会话已用完 12 次模型请求。仍可手动保存和查看教程。")
+            # Shared counter only. Never write visitor data to this file.
+            path = Path(__file__).resolve().parent / "data" / "course-budget.sqlite3"
+            path.parent.mkdir(exist_ok=True)
+            with closing(sqlite3.connect(path)) as conn, conn:
+                _charge(conn, limit)
+            session.calls += 1
+        return
+    with storage.connect() as conn:
+        _charge(conn, limit)
+
+
+def _charge(conn, limit):
+    conn.execute("BEGIN IMMEDIATE")
+    conn.execute("CREATE TABLE IF NOT EXISTS model_usage(day TEXT PRIMARY KEY, requests INTEGER NOT NULL)")
+    day = conn.execute("SELECT date('now', '+8 hours')").fetchone()[0]
+    row = conn.execute("SELECT requests FROM model_usage WHERE day=?", (day,)).fetchone()
+    if limit <= (row[0] if row else 0):
+        raise RoleError("quota", "已达到每日请求上限，请使用教程。北京时间零点重置。")
+    conn.execute("""INSERT INTO model_usage VALUES(?,1)
+                    ON CONFLICT(day) DO UPDATE SET requests=requests+1""", (day,))
+
+
 class DeepSeekClient:
     def __init__(self, config):
         self.config = config
@@ -59,6 +101,7 @@ class DeepSeekClient:
             raise RoleError("missing_key", "未配置服务端 DeepSeek 密钥。请配置后重试，或切换模拟模式。")
         if any(ord(c) < 33 or ord(c) > 126 for c in self.config.api_key):
             raise RoleError("configuration", "服务端密钥含空白或不支持的字符，请在服务端检查配置。")
+        reserve_request()
         body = {"model": self.config.model, "messages": messages, "stream": False,
                 "response_format": {"type": "json_object"}, "max_tokens": 5000, "temperature": 0,
                 "thinking": {"type": "disabled"}}

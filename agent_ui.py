@@ -1,6 +1,7 @@
 """面向学生展示角色建议；技术数据仅在老师主动打开时出现。"""
 import json
 import streamlit as st
+import storage
 import agent_service as service
 from deepseek_client import load_config, RoleError
 
@@ -17,32 +18,62 @@ def action(function, *args, message="已保存。"):
     st.rerun()
 
 
+def clear_guest():
+    st.session_state["guest.db"].close()
+    st.session_state.clear()
+
+
 def mode_selector():
+    if storage.is_guest():
+        session = storage.course_session()
+        if session:
+            if st.session_state.get("student.view") == "examples":
+                st.caption("使用教程 · 固定规则，不消耗模型额度")
+            else:
+                st.caption(f"正式探究 · DeepSeek　会话剩余 {12-session.calls} 次请求")
+                st.caption("点击助手按钮会发送相关匿名材料。一次操作可能包含交接或重试。")
+        st.caption("访客模式 · 仅当前页面可见")
+        with st.expander("结束体验"):
+            st.write("将清除本次体验中的所有项目和稿件。")
+            st.button("确认清除并重新开始", on_click=clear_guest)
+        return
     try:
         configured = bool(load_config().api_key)
     except RoleError:
         configured = False
     if "student.feedback_mode" not in st.session_state:
-        st.session_state["student.feedback_mode"] = "智能助手" if configured else "示例练习"
+        st.session_state["student.feedback_mode"] = "示例练习"
     with st.expander("学习助手设置"):
         st.radio("反馈方式", ["智能助手", "示例练习"], key="student.feedback_mode")
-        st.caption("智能助手使用 DeepSeek；示例练习使用固定规则，适合先熟悉操作。")
+        st.caption("智能助手会把项目相关材料发送给 DeepSeek 并消耗额度。仅使用经授权的匿名材料。示例练习使用本地固定规则。")
         if not configured:
             st.caption("当前未配置智能助手。可以先体验虚构示例，或请老师完成配置。")
         st.checkbox("老师查看运行详情", key="student.details")
 
 
 def mode():
+    if storage.course_session() and st.session_state.get("student.view") == "project":
+        return service.DEEPSEEK
+    if storage.is_guest():
+        return service.SIMULATION
     return service.DEEPSEEK if st.session_state.get("student.feedback_mode") == "智能助手" else service.SIMULATION
 
 
 def run_button(pid, role, label, cid=None, did=None, intent="限定为某年已举办"):
+    if storage.course_session() and mode() == service.DEEPSEEK:
+        try:
+            configured = bool(load_config().api_key)
+        except RoleError:
+            configured = False
+        if not configured:
+            st.warning("服务端未配置 DeepSeek，仍可保存项目或打开使用教程。")
+            return
     if st.button(label, key=f"{pid}:run:{role}", type="primary"):
         try:
             with st.spinner(f"{role}正在阅读你的内容…"):
                 service.run_single_role(pid, role, cid, did, intent, mode())
         except ValueError as exc:
-            st.error("助手这次没有完成反馈。已保存的内容还在，你可以重试，或在左侧设置中选择示例练习。")
+            st.error("助手未完成反馈。已保存的内容仍在，请查看原因或进入使用教程。")
             with st.expander("查看原因"):
                 st.write(str(exc))
         else:
@@ -100,8 +131,10 @@ def render_run(run, data, compact=False):
                 st.code(json.dumps({"input":run["input"],"output":out,"run_id":run["id"]},ensure_ascii=False,indent=2),language="json")
 
 
-def feedback(pid, roles, data):
+def feedback(pid, roles, data, draft_id=None):
     runs = [r for r in service.list_runs(pid) if r["role"] in roles]
+    if draft_id is not None:
+        runs = [r for r in runs if r["output"].get("draft_id") == draft_id]
     if not runs:
         st.caption("运行助手后，反馈会显示在这里。助手不会替你保存改写后的作品。")
         return
